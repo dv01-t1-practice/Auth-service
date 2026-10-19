@@ -1,0 +1,36 @@
+quarkus:
+  application:
+    name: auth-service
+  rest:
+    path: /api/v1
+  datasource:
+    db-kind: postgresql
+    jdbc:
+      username: ${POSTGRES_USER:admin}
+      password: ${POSTGRES_PASSWORD:admin}
+      url: ${POSTGRES_DB:jdbc:postgresql://db:5432/postgres}
+      driver-class-name: org.postgresql.Driver
+  hibernate-orm:
+    physical-naming-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+    schema-management:
+      strategy: validate
+  redis:
+    hosts: ${REDIS_URL:redis://redis:6379}
+    password: ${REDIS_PASSWORD:secret}
+  log:
+    category:
+      "io.quarkus.category":
+        level: INFO
+
+kafka:
+  bootstrap:
+    servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+
+mp:
+  messaging:
+    outgoing:
+      notification-messages:
+        connector: smallrye-kafka
+        topic: notification-messages
+        value:
+          serializer: io.quarkus.kafka.client.serialization.ObjectMapperSerializer

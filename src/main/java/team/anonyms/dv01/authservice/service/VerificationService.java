@@ -1,0 +1,82 @@
+package team.anonyms.dv01.authservice.service;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import team.anonyms.dv01.authservice.Constants;
+import team.anonyms.dv01.authservice.dto.service.kafka.EmailMessage;
+import team.anonyms.dv01.authservice.entity.User;
+import team.anonyms.dv01.authservice.entity.code.EmailCode;
+import team.anonyms.dv01.authservice.repository.EmailCodeRepository;
+import team.anonyms.dv01.authservice.repository.UserRepository;
+
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.UUID;
+
+@RequiredArgsConstructor
+@ApplicationScoped
+public class VerificationService {
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+    private final EmailCodeRepository emailCodeRepository;
+    private final UserRepository userRepository;
+
+    private final KafkaProducerService kafkaProducerService;
+
+    @Transactional
+    public void sendEmailCode(UUID userId) {
+        User user = userRepository.findById(userId);
+
+        if (user == null) {
+            throw new EntityNotFoundException("User is not found; id=" + userId);
+        }
+
+        StringBuilder stringBuilder = new StringBuilder();
+        for (int i = 0; i < SYMBOLS.length(); i++) {
+            stringBuilder.append(SYMBOLS.charAt(RANDOM.nextInt(36)));
+        }
+
+        EmailCode emailCode = EmailCode.builder()
+                .code(stringBuilder.toString())
+                .expiration(Instant.now().plus(Constants.EMAIL_CODE_TTL))
+                .user(user)
+                .build();
+
+        emailCodeRepository.persist(emailCode);
+
+        kafkaProducerService.sendEmail(
+                new EmailMessage(
+                        user.getEmail(),
+                        "DV01 verification code",
+                        "your email verification code:" + stringBuilder
+                )
+        );
+    }
+
+    @Transactional
+    public Boolean verifyEmail(UUID userId, String code) {
+        User user = userRepository.findById(userId);
+
+        if (user == null) {
+            throw new EntityNotFoundException("User is not found; id=" + userId);
+        }
+
+        EmailCode emailCode = emailCodeRepository.findByUser(user);
+
+        if (emailCode == null) {
+            throw new EntityNotFoundException("EmailCode is not found; code=" + code);
+        }
+
+        if (!emailCode.getCode().equals(code)) {
+            return false;
+        }
+
+        user.setIsVerified(true);
+        userRepository.persist(user);
+
+        return true;
+    }
+}
