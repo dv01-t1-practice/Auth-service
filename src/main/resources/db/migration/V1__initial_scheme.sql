@@ -1,5 +1,5 @@
 CREATE TABLE users (
-    id          UUID PRIMARY KEY,
+    id          UUID    PRIMARY KEY,
     email       VARCHAR NOT NULL UNIQUE,
     password    VARCHAR NOT NULL,
     is_verified BOOLEAN NOT NULL DEFAULT FALSE
@@ -14,14 +14,14 @@ CREATE TABLE sessions (
 );
 
 CREATE TABLE email_codes (
-    id         BIGSERIAL PRIMARY KEY,
+    id         BIGSERIAL  PRIMARY KEY,
     code       VARCHAR(6) NOT NULL,
     expiration TIMESTAMP  NOT NULL,
     user_id    UUID       NOT NULL UNIQUE
 );
 
 CREATE TABLE password_reset_codes (
-    id         BIGSERIAL PRIMARY KEY,
+    id         BIGSERIAL  PRIMARY KEY,
     code       VARCHAR(6) NOT NULL,
     expiration TIMESTAMP  NOT NULL,
     user_id    UUID       NOT NULL UNIQUE

@@ -23,6 +23,11 @@ quarkus:
     category:
       "io.quarkus.category":
         level: INFO
+  smallrye-openapi:
+    info-title: DV01 auth service
+    info-version: ${quarkus.application.version}
+  swagger-ui:
+    always-include: true
 
 kafka:
   bootstrap:

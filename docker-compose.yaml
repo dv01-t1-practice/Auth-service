@@ -1,6 +1,24 @@
 name: dv01
 
 services:
+  auth-service:
+    build: .
+    image: kekishev/dv01-auth-service:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-admin}
+      POSTGRES_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-postgres}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-secret}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+      - redis
+      - kafka
+    networks:
+      - auth-service
+
   db:
     image: postgres:15
     restart: unless-stopped
