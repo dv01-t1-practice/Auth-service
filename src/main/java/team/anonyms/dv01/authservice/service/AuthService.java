@@ -24,7 +24,7 @@ public class AuthService {
                 () -> new EntityNotFoundException("User not found; email=" + credentialsServiceDto.email())
         );
 
-        if (!BcryptUtil.bcryptHash(credentialsServiceDto.password()).equals(userToLogin.getPassword())) {
+        if (!BcryptUtil.matches(credentialsServiceDto.password(), userToLogin.getPassword())) {
             return null;
         }
 

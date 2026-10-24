@@ -20,6 +20,7 @@ import java.util.UUID;
 public class VerificationService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final int CODE_LENGTH = 6;
 
     private final EmailCodeRepository emailCodeRepository;
     private final UserRepository userRepository;
@@ -34,9 +35,9 @@ public class VerificationService {
             throw new EntityNotFoundException("User is not found; id=" + userId);
         }
 
-        StringBuilder stringBuilder = new StringBuilder();
-        for (int i = 0; i < SYMBOLS.length(); i++) {
-            stringBuilder.append(SYMBOLS.charAt(RANDOM.nextInt(36)));
+        StringBuilder stringBuilder = new StringBuilder(CODE_LENGTH);
+        for (int i = 0; i < CODE_LENGTH; i++) {
+            stringBuilder.append(SYMBOLS.charAt(RANDOM.nextInt(SYMBOLS.length())));
         }
 
         EmailCode emailCode = EmailCode.builder()
@@ -70,7 +71,7 @@ public class VerificationService {
             throw new EntityNotFoundException("EmailCode is not found; code=" + code);
         }
 
-        if (!emailCode.getCode().equals(code)) {
+        if (!emailCode.getCode().equals(code) || emailCode.getExpiration().isBefore(Instant.now())) {
             return false;
         }
 
