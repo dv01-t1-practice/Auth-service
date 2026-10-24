@@ -18,8 +18,8 @@ public class SessionRepository implements PanacheRepositoryBase<Session, UUID> {
 
     public void persistToRedis(Session session) {
         redisDataSource.value(UUID.class).set(
-                session.getUser().getId().toString(),
-                session.getId(),
+                session.getId().toString(),
+                session.getUser().getId(),
                 new SetArgs().ex(SESSION_TTL)
         );
     }
