@@ -3,6 +3,7 @@ package team.anonyms.dv01.authservice.service;
 import io.quarkus.elytron.security.common.BcryptUtil;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import team.anonyms.dv01.authservice.dto.service.auth.CredentialsServiceDto;
 import team.anonyms.dv01.authservice.entity.Session;
@@ -19,6 +20,7 @@ public class AuthService {
     private final SessionRepository sessionRepository;
     private final UserRepository userRepository;
 
+    @Transactional
     public UUID login(CredentialsServiceDto credentialsServiceDto) {
         User userToLogin = userRepository.findByEmail(credentialsServiceDto.email()).orElseThrow(
                 () -> new EntityNotFoundException("User not found; email=" + credentialsServiceDto.email())
