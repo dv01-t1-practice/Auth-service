@@ -1,0 +1,119 @@
+package team.anonyms.dv01.authservice.service;
+
+import io.quarkus.test.TestTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.reactive.messaging.memory.InMemoryConnector;
+import io.smallrye.reactive.messaging.memory.InMemorySink;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityNotFoundException;
+import org.eclipse.microprofile.reactive.messaging.spi.Connector;
+import org.junit.jupiter.api.Test;
+import team.anonyms.dv01.authservice.Constants;
+import team.anonyms.dv01.authservice.dto.service.kafka.EmailMessage;
+import team.anonyms.dv01.authservice.entity.User;
+import team.anonyms.dv01.authservice.entity.code.EmailCode;
+import team.anonyms.dv01.authservice.repository.EmailCodeRepository;
+import team.anonyms.dv01.authservice.repository.UserRepository;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@QuarkusTest
+class VerificationServicePersistenceTest {
+    @Inject
+    VerificationService verificationService;
+
+    @Inject
+    UserRepository userRepository;
+
+    @Inject
+    EmailCodeRepository emailCodeRepository;
+
+    @Inject
+    @Connector("smallrye-in-memory")
+    InMemoryConnector connector;
+
+    @Test
+    @TestTransaction
+    void sendEmailCodePersistsCodeAndPublishesMatchingMessage() {
+        User user = persistUser("send-code@example.com");
+        InMemorySink<EmailMessage> sink = connector.sink("notification-messages");
+        int messagesBefore = sink.received().size();
+        Instant before = Instant.now();
+
+        verificationService.sendEmailCode(user.getId());
+
+        Instant after = Instant.now();
+        EmailCode storedCode = emailCodeRepository.findByUser(user);
+        assertNotNull(storedCode);
+        assertTrue(storedCode.getCode().matches("[A-Z0-9]{6}"));
+        assertFalse(storedCode.getExpiration().isBefore(before.plus(Constants.EMAIL_CODE_TTL)));
+        assertFalse(storedCode.getExpiration().isAfter(after.plus(Constants.EMAIL_CODE_TTL)));
+        assertEquals(messagesBefore + 1, sink.received().size());
+        EmailMessage message = sink.received().get(messagesBefore).getPayload();
+        assertEquals(user.getEmail(), message.email());
+        assertEquals("DV01 verification code", message.subject());
+        assertEquals("your email verification code:" + storedCode.getCode(), message.text());
+    }
+
+    @Test
+    @TestTransaction
+    void verifyEmailMarksUserAsVerifiedForCurrentMatchingCode() {
+        User user = persistUser("verify-code@example.com");
+        persistCode(user, "ABC123", Instant.now().plusSeconds(300));
+
+        assertTrue(verificationService.verifyEmail(user.getId(), "ABC123"));
+        assertTrue(userRepository.findById(user.getId()).getIsVerified());
+    }
+
+    @Test
+    @TestTransaction
+    void verifyEmailRejectsWrongAndExpiredCodesWithoutVerifyingUser() {
+        User wrongCodeUser = persistUser("wrong-code@example.com");
+        User expiredCodeUser = persistUser("expired-code@example.com");
+        persistCode(wrongCodeUser, "ABC123", Instant.now().plusSeconds(300));
+        persistCode(expiredCodeUser, "DEF456", Instant.now().minusSeconds(1));
+
+        assertFalse(verificationService.verifyEmail(wrongCodeUser.getId(), "WRONG1"));
+        assertFalse(verificationService.verifyEmail(expiredCodeUser.getId(), "DEF456"));
+        assertFalse(userRepository.findById(wrongCodeUser.getId()).getIsVerified());
+        assertFalse(userRepository.findById(expiredCodeUser.getId()).getIsVerified());
+    }
+
+    @Test
+    @TestTransaction
+    void missingUserOrCodeThrowsNotFound() {
+        User userWithoutCode = persistUser("no-code@example.com");
+
+        assertThrows(EntityNotFoundException.class,
+                () -> verificationService.sendEmailCode(UUID.randomUUID()));
+        assertThrows(EntityNotFoundException.class,
+                () -> verificationService.verifyEmail(UUID.randomUUID(), "ABC123"));
+        assertThrows(EntityNotFoundException.class,
+                () -> verificationService.verifyEmail(userWithoutCode.getId(), "ABC123"));
+    }
+
+    private User persistUser(String email) {
+        User user = User.builder()
+                .email(email)
+                .password("password123")
+                .isVerified(false)
+                .build();
+        userRepository.persistAndFlush(user);
+        return user;
+    }
+
+    private void persistCode(User user, String value, Instant expiration) {
+        emailCodeRepository.persistAndFlush(EmailCode.builder()
+                .user(user)
+                .code(value)
+                .expiration(expiration)
+                .build());
+    }
+}

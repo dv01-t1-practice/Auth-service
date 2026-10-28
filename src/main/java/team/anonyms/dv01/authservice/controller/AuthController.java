@@ -50,7 +50,7 @@ public class AuthController {
         UUID sessionId = authService.login(
                 authMapper.credentialsControllerToServiceDto(
                         credentialsControllerDto,
-                        request.getParam("User-Agent"),
+                        request.getHeader("User-Agent"),
                         request.remoteAddress().hostAddress()
                 )
         );

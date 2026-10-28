@@ -1,0 +1,60 @@
+package team.anonyms.dv01.authservice.dto.controller;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import team.anonyms.dv01.authservice.dto.controller.auth.CredentialsControllerDto;
+import team.anonyms.dv01.authservice.dto.controller.user.UserToRegisterControllerDto;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ControllerDtoValidationTest {
+
+    private static final ValidatorFactory FACTORY = Validation.buildDefaultValidatorFactory();
+    private static final Validator VALIDATOR = FACTORY.getValidator();
+
+    @AfterAll
+    static void closeValidatorFactory() {
+        FACTORY.close();
+    }
+
+    @Test
+    void acceptsValidCredentialsAndRegistrationData() {
+        assertTrue(VALIDATOR.validate(new CredentialsControllerDto(
+                "test@mail.com", "password123"
+        )).isEmpty());
+        assertTrue(VALIDATOR.validate(new UserToRegisterControllerDto(
+                "test@mail.com", "password123"
+        )).isEmpty());
+    }
+
+    @Test
+    void rejectsMissingBlankAndMalformedEmail() {
+        for (String email : new String[]{null, "", "not-an-email"}) {
+            assertInvalidProperty(new CredentialsControllerDto(email, "password123"), "email");
+            assertInvalidProperty(new UserToRegisterControllerDto(email, "password123"), "email");
+        }
+    }
+
+    @Test
+    void rejectsMissingBlankAndShortPassword() {
+        for (String password : new String[]{null, "", "1234567"}) {
+            assertInvalidProperty(new CredentialsControllerDto("test@mail.com", password), "password");
+            assertInvalidProperty(new UserToRegisterControllerDto("test@mail.com", password), "password");
+        }
+    }
+
+    private static void assertInvalidProperty(Object value, String property) {
+        Set<ConstraintViolation<Object>> violations = VALIDATOR.validate(value);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(
+                violation -> property.equals(violation.getPropertyPath().toString())
+        ));
+    }
+}
