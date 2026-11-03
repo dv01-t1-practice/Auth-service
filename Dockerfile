@@ -10,7 +10,7 @@ RUN mvn -B quarkus:go-offline
 
 # TODO: костыль
 COPY src src
-RUN mvn -B package -Dnative -DskipTests -Dquarkus.native.additional-build-args-append=--initialize-at-run-time=team.anonyms.dv01.authservice.service.VerificationService
+RUN mvn -B package -Dnative -DskipTests -Dquarkus.native.additional-build-args-append=--initialize-at-run-time=team.anonyms.stockcalculator.authservice.service.VerificationService
 
 
 FROM quay.io/quarkus/ubi9-quarkus-micro-image:2.0
