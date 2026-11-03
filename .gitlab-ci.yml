@@ -5,7 +5,7 @@ stages:
 
 variables:
   DOCKERHUB_USER: kekishev
-  DOCKERHUB_REPOSITORY: dv01-auth-service
+  DOCKERHUB_REPOSITORY: stock-calculator-auth-service
 
 test-job:
   stage: test

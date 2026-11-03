@@ -3,7 +3,7 @@ name: dv01
 services:
   auth-service:
     build: .
-    image: kekishev/dv01-auth-service:latest
+    image: kekishev/stock-calculator-auth-service:latest
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-admin}

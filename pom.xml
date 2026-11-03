@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>team.anonyms</groupId>
-    <artifactId>dv01-auth-service</artifactId>
+    <artifactId>stock-calculator-auth-service</artifactId>
     <version>0.0.1</version>
     <packaging>quarkus</packaging>
 
