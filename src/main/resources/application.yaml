@@ -1,14 +1,16 @@
 quarkus:
+  flyway:
+    migrate-at-start: true
   application:
     name: auth-service
   rest:
     path: /api/v1
   datasource:
     db-kind: postgresql
+    username: ${POSTGRES_USER:admin}
+    password: ${POSTGRES_PASSWORD:admin}
     jdbc:
-      username: ${POSTGRES_USER:admin}
-      password: ${POSTGRES_PASSWORD:admin}
-      url: ${POSTGRES_DB:jdbc:postgresql://db:5432/postgres}
+      url: ${POSTGRES_URL:jdbc:postgresql://db:5432/postgres}
       driver-class-name: org.postgresql.Driver
   hibernate-orm:
     physical-naming-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
@@ -21,6 +23,11 @@ quarkus:
     category:
       "io.quarkus.category":
         level: INFO
+  smallrye-openapi:
+    info-title: DV01 auth service
+    info-version: ${quarkus.application.version}
+  swagger-ui:
+    always-include: true
 
 kafka:
   bootstrap:

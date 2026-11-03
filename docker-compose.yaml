@@ -1,6 +1,24 @@
 name: dv01
 
 services:
+  auth-service:
+    build: .
+    image: kekishev/stock-calculator-auth-service:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-admin}
+      POSTGRES_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-postgres}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-secret}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+      - redis
+      - kafka
+    networks:
+      - auth-service
+
   db:
     image: postgres:15
     restart: unless-stopped
@@ -15,7 +33,7 @@ services:
 
   redis:
     image: redis:8-alpine
-    command: ["redis-server", "--requirepass", "$REDIS_PASSWORD:-secret"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-secret}"]
     restart: unless-stopped
     ports:
       - "6379:6379"
