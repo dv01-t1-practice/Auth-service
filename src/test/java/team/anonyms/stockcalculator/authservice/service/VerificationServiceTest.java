@@ -62,9 +62,36 @@ class VerificationServiceTest {
                 () -> assertTrue(savedCode.getCode().matches("[A-Z0-9]{6}")),
                 () -> assertFalse(savedCode.getExpiration().isBefore(beforeSending.plus(Constants.EMAIL_CODE_TTL))),
                 () -> assertFalse(savedCode.getExpiration().isAfter(afterSending.plus(Constants.EMAIL_CODE_TTL))),
-                () -> assertEquals(user.getEmail(), message.email()),
+                () -> assertEquals(EmailMessage.EMAIL, message.notificationType()),
+                () -> assertEquals(user.getEmail(), message.notificationAddress()),
                 () -> assertEquals("DV01 verification code", message.subject()),
                 () -> assertTrue(message.text().contains(savedCode.getCode()))
+        );
+    }
+
+    @Test
+    void sendEmailCodeAgainReplacesPreviousCodeOfUser() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).email("test@mail.com").isVerified(false).build();
+        Instant previousExpiration = Instant.now().plusSeconds(60);
+        EmailCode previousCode = EmailCode.builder()
+                .user(user)
+                .code("OLD123")
+                .expiration(previousExpiration)
+                .build();
+        Mockito.when(userRepository.findById(userId)).thenReturn(user);
+        Mockito.when(emailCodeRepository.findByUser(user)).thenReturn(previousCode);
+
+        verificationService.sendEmailCode(userId);
+
+        ArgumentCaptor<EmailMessage> messageCaptor = ArgumentCaptor.forClass(EmailMessage.class);
+        Mockito.verify(kafkaProducerService).sendEmail(messageCaptor.capture());
+        Mockito.verify(emailCodeRepository, Mockito.never()).persist(Mockito.any(EmailCode.class));
+        assertAll(
+                () -> assertTrue(previousCode.getCode().matches("[A-Z0-9]{6}")),
+                () -> assertTrue(previousCode.getExpiration().isAfter(previousExpiration)),
+                () -> assertEquals("your email verification code:" + previousCode.getCode(),
+                        messageCaptor.getValue().text())
         );
     }
 
@@ -114,6 +141,7 @@ class VerificationServiceTest {
 
         assertTrue(user.getIsVerified());
         Mockito.verify(userRepository).persist(Mockito.same(user));
+        Mockito.verify(emailCodeRepository).delete(Mockito.same(emailCode));
     }
 
     @Test
@@ -162,6 +190,7 @@ class VerificationServiceTest {
 
         assertFalse(user.getIsVerified());
         Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
+        Mockito.verify(emailCodeRepository, Mockito.never()).delete(Mockito.any(EmailCode.class));
     }
 
     @Test

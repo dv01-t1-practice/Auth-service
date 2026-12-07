@@ -9,14 +9,18 @@ import org.junit.jupiter.api.Test;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.entity.User;
+import team.anonyms.stockcalculator.authservice.entity.code.EmailCode;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.repository.EmailCodeRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +31,9 @@ class UserServicePersistenceTest {
 
     @Inject
     UserRepository userRepository;
+
+    @Inject
+    EmailCodeRepository emailCodeRepository;
 
     @Test
     @TestTransaction
@@ -57,6 +64,26 @@ class UserServicePersistenceTest {
         User updated = userRepository.findByEmail("updated@example.com").orElseThrow();
         assertEquals(user.getId(), updated.getId());
         assertFalse(updated.getIsVerified());
+    }
+
+    @Test
+    @TestTransaction
+    void updateDeletesCodeSentToPreviousEmail() {
+        User user = User.builder()
+                .email("code-holder@example.com")
+                .password("password123")
+                .isVerified(false)
+                .build();
+        userRepository.persistAndFlush(user);
+        emailCodeRepository.persistAndFlush(EmailCode.builder()
+                .user(user)
+                .code("ABC123")
+                .expiration(Instant.now().plusSeconds(300))
+                .build());
+
+        userService.update(user.getId(), "code-holder-new@example.com");
+
+        assertNull(emailCodeRepository.findByUser(user));
     }
 
     @Test

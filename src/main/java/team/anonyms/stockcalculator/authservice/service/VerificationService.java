@@ -39,14 +39,20 @@ public class VerificationService {
         for (int i = 0; i < CODE_LENGTH; i++) {
             stringBuilder.append(SYMBOLS.charAt(RANDOM.nextInt(SYMBOLS.length())));
         }
+        Instant expiration = Instant.now().plus(Constants.EMAIL_CODE_TTL);
 
-        EmailCode emailCode = EmailCode.builder()
-                .code(stringBuilder.toString())
-                .expiration(Instant.now().plus(Constants.EMAIL_CODE_TTL))
-                .user(user)
-                .build();
-
-        emailCodeRepository.persist(emailCode);
+        // A user has one code: a code sent again replaces the previous one
+        EmailCode emailCode = emailCodeRepository.findByUser(user);
+        if (emailCode == null) {
+            emailCodeRepository.persist(EmailCode.builder()
+                    .code(stringBuilder.toString())
+                    .expiration(expiration)
+                    .user(user)
+                    .build());
+        } else {
+            emailCode.setCode(stringBuilder.toString());
+            emailCode.setExpiration(expiration);
+        }
 
         kafkaProducerService.sendEmail(
                 new EmailMessage(
@@ -77,6 +83,8 @@ public class VerificationService {
 
         user.setIsVerified(true);
         userRepository.persist(user);
+        // A code verifies once
+        emailCodeRepository.delete(emailCode);
 
         return true;
     }

@@ -12,6 +12,7 @@ import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.repository.EmailCodeRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
 import java.util.Optional;
@@ -27,6 +28,9 @@ class UserServiceTest {
 
     @InjectMock
     UserRepository userRepository;
+
+    @InjectMock
+    EmailCodeRepository emailCodeRepository;
 
     @Inject
     UserService userService;
@@ -96,6 +100,7 @@ class UserServiceTest {
         assertEquals(newEmail, user.getEmail());
         assertFalse(user.getIsVerified());
         Mockito.verify(userRepository).persist(Mockito.same(user));
+        Mockito.verify(emailCodeRepository).delete("user", user);
     }
 
     @Test

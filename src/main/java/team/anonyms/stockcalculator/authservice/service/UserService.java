@@ -9,6 +9,7 @@ import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.repository.EmailCodeRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
 import java.util.UUID;
@@ -18,6 +19,7 @@ import java.util.UUID;
 @ApplicationScoped
 public class UserService {
     private final UserRepository userRepository;
+    private final EmailCodeRepository emailCodeRepository;
 
     public UserServiceDto me(UUID userId) {
         User user = userRepository.findById(userId);
@@ -62,5 +64,7 @@ public class UserService {
         userToUpdate.setIsVerified(false);
 
         userRepository.persist(userToUpdate);
+        // A code sent to the previous email must not verify the new one
+        emailCodeRepository.delete("user", userToUpdate);
     }
 }

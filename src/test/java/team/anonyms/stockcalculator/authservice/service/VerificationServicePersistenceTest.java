@@ -21,6 +21,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,9 +58,25 @@ class VerificationServicePersistenceTest {
         assertFalse(storedCode.getExpiration().isAfter(after.plus(Constants.EMAIL_CODE_TTL)));
         assertEquals(messagesBefore + 1, sink.received().size());
         EmailMessage message = sink.received().get(messagesBefore).getPayload();
-        assertEquals(user.getEmail(), message.email());
+        assertEquals(EmailMessage.EMAIL, message.notificationType());
+        assertEquals(user.getEmail(), message.notificationAddress());
         assertEquals("DV01 verification code", message.subject());
         assertEquals("your email verification code:" + storedCode.getCode(), message.text());
+    }
+
+    @Test
+    @TestTransaction
+    void sendEmailCodeAgainKeepsOneCodeOfUserAndSendsTheNewOne() {
+        User user = persistUser("send-again@example.com");
+        InMemorySink<EmailMessage> sink = connector.sink("notification-messages");
+
+        verificationService.sendEmailCode(user.getId());
+        verificationService.sendEmailCode(user.getId());
+
+        assertEquals(1, emailCodeRepository.count("user", user));
+        EmailMessage lastMessage = sink.received().get(sink.received().size() - 1).getPayload();
+        assertEquals("your email verification code:" + emailCodeRepository.findByUser(user).getCode(),
+                lastMessage.text());
     }
 
     @Test
@@ -70,6 +87,7 @@ class VerificationServicePersistenceTest {
 
         assertTrue(verificationService.verifyEmail(user.getId(), "ABC123"));
         assertTrue(userRepository.findById(user.getId()).getIsVerified());
+        assertNull(emailCodeRepository.findByUser(user));
     }
 
     @Test

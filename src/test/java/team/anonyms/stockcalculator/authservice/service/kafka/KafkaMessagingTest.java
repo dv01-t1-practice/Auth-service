@@ -43,11 +43,13 @@ class KafkaMessagingTest {
                 "test@example.com", "Verification", "Code: ABC123"
         );
         byte[] bytes = new ObjectMapperSerializer<EmailMessage>()
-                .serialize("notification-messages", message);
+                .serialize("notification.messages.requested", message);
         JsonNode json = new ObjectMapper().readTree(bytes);
 
-        assertEquals(3, json.size());
-        assertEquals(message.email(), json.get("email").asText());
+        // Fields of NotificationMessage of the notification service
+        assertEquals(4, json.size());
+        assertEquals("EMAIL", json.get("notificationType").asText());
+        assertEquals("test@example.com", json.get("notificationAddress").asText());
         assertEquals(message.subject(), json.get("subject").asText());
         assertEquals(message.text(), json.get("text").asText());
     }

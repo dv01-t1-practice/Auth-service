@@ -38,6 +38,7 @@ mp:
     outgoing:
       notification-messages:
         connector: smallrye-kafka
-        topic: notification-messages
+        # Topic the notification service consumes
+        topic: notification.messages.requested
         value:
           serializer: io.quarkus.kafka.client.serialization.ObjectMapperSerializer
