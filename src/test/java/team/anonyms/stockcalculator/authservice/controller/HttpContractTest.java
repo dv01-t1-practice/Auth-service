@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import team.anonyms.stockcalculator.authservice.dto.service.auth.CredentialsServiceDto;
+import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
 import team.anonyms.stockcalculator.authservice.service.AuthService;
 import team.anonyms.stockcalculator.authservice.service.UserService;
 import team.anonyms.stockcalculator.authservice.service.VerificationService;
@@ -190,6 +192,104 @@ class HttpContractTest {
         assertEquals(401, post("verification/send-email-code", "").statusCode());
         assertEquals(401, post("verification/email", "ABC123").statusCode());
         Mockito.verifyNoInteractions(verificationService);
+    }
+
+    @Test
+    void logoutEndsSessionOfGatewayAndExpiresCookie() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        HttpRequest request = request("auth/logout")
+                .header("X-User-Id", userId.toString())
+                .header("X-Session-Id", sessionId.toString())
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(cookie.startsWith("session=;"), cookie);
+        assertTrue(cookie.contains("Max-Age=0"), cookie);
+        Mockito.verify(authService).logout(userId, sessionId);
+    }
+
+    @Test
+    void logoutRequiresAuthenticatedIdentity() throws Exception {
+        HttpResponse<String> response = post("auth/logout", "");
+
+        assertEquals(401, response.statusCode());
+        Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test
+    void changePasswordPassesUserSessionAndPasswords() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+
+        HttpResponse<String> response = putPassword(
+                "{\"currentPassword\":\"old-password\",\"newPassword\":\"new-password\"}", userId, sessionId
+        );
+
+        assertEquals(200, response.statusCode());
+        Mockito.verify(userService).changePassword(
+                userId, sessionId, new PasswordChangeServiceDto("old-password", "new-password")
+        );
+    }
+
+    @Test
+    void changePasswordRejectsInvalidBodyBeforeCallingService() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+
+        assertEquals(400, putPassword(
+                "{\"currentPassword\":\"old-password\",\"newPassword\":\"short\"}", userId, sessionId
+        ).statusCode());
+        assertEquals(400, putPassword(
+                "{\"currentPassword\":\"\",\"newPassword\":\"new-password\"}", userId, sessionId
+        ).statusCode());
+        assertEquals(400, putPassword("", userId, sessionId).statusCode());
+        Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    void wrongCurrentPasswordUsesForbiddenExceptionMapper() throws Exception {
+        Mockito.doThrow(new WrongPasswordException("Current password is wrong"))
+                .when(userService).changePassword(any(), any(), any());
+
+        HttpResponse<String> response = putPassword(
+                "{\"currentPassword\":\"wrong-password\",\"newPassword\":\"new-password\"}",
+                UUID.randomUUID(),
+                UUID.randomUUID()
+        );
+
+        // Not 401, which signs the user out on the frontend
+        assertEquals(403, response.statusCode());
+        JsonNode body = json.readTree(response.body());
+        assertEquals("Current password is wrong", body.get("message").asText());
+        assertEquals("Enter the current password of the account", body.get("probableSolution").asText());
+    }
+
+    @Test
+    void changePasswordRequiresAuthenticatedIdentity() throws Exception {
+        HttpResponse<String> response = putPassword(
+                "{\"currentPassword\":\"old-password\",\"newPassword\":\"new-password\"}", null, null
+        );
+
+        assertEquals(401, response.statusCode());
+        Mockito.verifyNoInteractions(userService);
+    }
+
+    private HttpResponse<String> putPassword(String body, UUID userId, UUID sessionId) throws Exception {
+        HttpRequest.Builder builder = request("user/password")
+                .header("Content-Type", "application/json");
+        if (userId != null) {
+            builder.header("X-User-Id", userId.toString());
+        }
+        if (sessionId != null) {
+            builder.header("X-Session-Id", sessionId.toString());
+        }
+        return client.send(builder.PUT(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {

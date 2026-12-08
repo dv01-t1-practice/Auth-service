@@ -42,4 +42,31 @@ public class AuthService {
 
         return session.getId();
     }
+
+    /**
+     * Ends a session of the user; a session of another user stays. The database keeps every session of Redis, so a
+     * session it does not have is not in Redis either
+     */
+    @Transactional
+    public void logout(UUID userId, UUID sessionId) {
+        // The gateway sends a session together with its own user: the user condition only guards against a wrong pair
+        if (sessionRepository.delete("id = ?1 and user.id = ?2", sessionId, userId) > 0) {
+            sessionRepository.deleteFromRedis(sessionId);
+        }
+    }
+
+    /**
+     * Ends every session of the user except one
+     *
+     * @param keptSessionId the session that stays, or {@code null} to end every session
+     */
+    @Transactional
+    public void logoutOtherSessions(UUID userId, UUID keptSessionId) {
+        for (Session session : sessionRepository.list("user.id", userId)) {
+            if (!session.getId().equals(keptSessionId)) {
+                sessionRepository.deleteFromRedis(session.getId());
+                sessionRepository.delete(session);
+            }
+        }
+    }
 }

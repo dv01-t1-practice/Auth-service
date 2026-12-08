@@ -1,8 +1,10 @@
 package team.anonyms.stockcalculator.authservice.mapper;
 
 import org.junit.jupiter.api.Test;
+import team.anonyms.stockcalculator.authservice.dto.controller.user.PasswordChangeControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegisterControllerDto;
+import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 
@@ -37,8 +39,18 @@ class UserMapperTest {
     }
 
     @Test
+    void mapsPasswordChangeRequestToServiceDto() {
+        PasswordChangeControllerDto input = new PasswordChangeControllerDto("old-password", "new-password");
+
+        PasswordChangeServiceDto result = mapper.passwordChangeControllerToServiceDto(input);
+
+        assertEquals(new PasswordChangeServiceDto("old-password", "new-password"), result);
+    }
+
+    @Test
     void handlesNullSourceDtos() {
         assertNull(mapper.userToRegisterControllerToServiceDto(null));
         assertNull(mapper.userServiceToControllerDto(null));
+        assertNull(mapper.passwordChangeControllerToServiceDto(null));
     }
 }

@@ -8,10 +8,12 @@ import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
 import team.anonyms.stockcalculator.authservice.repository.EmailCodeRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
@@ -31,6 +33,9 @@ class UserServiceTest {
 
     @InjectMock
     EmailCodeRepository emailCodeRepository;
+
+    @InjectMock
+    AuthService authService;
 
     @Inject
     UserService userService;
@@ -129,5 +134,55 @@ class UserServiceTest {
         assertEquals("old@mail.com", user.getEmail());
         assertTrue(user.getIsVerified());
         Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
+    }
+
+    @Test
+    void changePasswordStoresNewHashAndEndsOtherSessions() {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        User user = User.builder().id(userId).password(BcryptUtil.bcryptHash("old-password")).build();
+        Mockito.when(userRepository.findById(userId)).thenReturn(user);
+
+        userService.changePassword(userId, sessionId, new PasswordChangeServiceDto("old-password", "new-password"));
+
+        assertTrue(BcryptUtil.matches("new-password", user.getPassword()));
+        assertFalse(BcryptUtil.matches("old-password", user.getPassword()));
+        Mockito.verify(userRepository).persist(Mockito.same(user));
+        Mockito.verify(authService).logoutOtherSessions(userId, sessionId);
+    }
+
+    @Test
+    void changePasswordRejectsWrongCurrentPasswordWithoutChangingUser() {
+        UUID userId = UUID.randomUUID();
+        String oldHash = BcryptUtil.bcryptHash("old-password");
+        User user = User.builder().id(userId).password(oldHash).build();
+        Mockito.when(userRepository.findById(userId)).thenReturn(user);
+
+        WrongPasswordException exception = assertThrows(
+                WrongPasswordException.class,
+                () -> userService.changePassword(
+                        userId, UUID.randomUUID(), new PasswordChangeServiceDto("wrong-password", "new-password")
+                )
+        );
+
+        assertTrue(exception.getMessage().contains(userId.toString()));
+        assertEquals(oldHash, user.getPassword());
+        Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
+        Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test
+    void changePasswordRejectsUnknownUser() {
+        UUID userId = UUID.randomUUID();
+
+        EntityNotFoundException exception = assertThrows(
+                EntityNotFoundException.class,
+                () -> userService.changePassword(
+                        userId, UUID.randomUUID(), new PasswordChangeServiceDto("old-password", "new-password")
+                )
+        );
+
+        assertTrue(exception.getMessage().contains(userId.toString()));
+        Mockito.verifyNoInteractions(authService);
     }
 }

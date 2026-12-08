@@ -38,4 +38,20 @@ public class GlobalExceptionHandler {
                 )
         ).build();
     }
+
+    // Not 401: the frontend treats 401 as the end of the session and signs the user out
+    @ServerExceptionMapper
+    public RestResponse<ErrorMessageDto> handleWrongPasswordException(WrongPasswordException e) {
+        log.atWarn()
+                .setMessage(e.getMessage())
+                .log();
+
+        return RestResponse.ResponseBuilder.create(
+                RestResponse.Status.FORBIDDEN,
+                new ErrorMessageDto(
+                        e.getMessage(),
+                        "Enter the current password of the account"
+                )
+        ).build();
+    }
 }

@@ -7,6 +7,7 @@ import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import team.anonyms.stockcalculator.authservice.dto.controller.auth.CredentialsControllerDto;
+import team.anonyms.stockcalculator.authservice.dto.controller.user.PasswordChangeControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegisterControllerDto;
 
 import java.util.Set;
@@ -47,6 +48,22 @@ class ControllerDtoValidationTest {
         for (String password : new String[]{null, "", "1234567"}) {
             assertInvalidProperty(new CredentialsControllerDto("test@mail.com", password), "password");
             assertInvalidProperty(new UserToRegisterControllerDto("test@mail.com", password), "password");
+        }
+    }
+
+    @Test
+    void acceptsPasswordChangeWithAnyCurrentAndLongNewPassword() {
+        // The current password is only compared with the stored one, so its length is not checked
+        assertTrue(VALIDATOR.validate(new PasswordChangeControllerDto("short", "password123")).isEmpty());
+    }
+
+    @Test
+    void rejectsPasswordChangeWithoutCurrentOrWithShortNewPassword() {
+        for (String password : new String[]{null, "", " "}) {
+            assertInvalidProperty(new PasswordChangeControllerDto(password, "password123"), "currentPassword");
+        }
+        for (String password : new String[]{null, "", "1234567"}) {
+            assertInvalidProperty(new PasswordChangeControllerDto("password123", password), "newPassword");
         }
     }
 
