@@ -28,17 +28,3 @@ quarkus:
     info-version: ${quarkus.application.version}
   swagger-ui:
     always-include: true
-
-kafka:
-  bootstrap:
-    servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
-
-mp:
-  messaging:
-    outgoing:
-      notification-messages:
-        connector: smallrye-kafka
-        # Topic the notification service consumes
-        topic: notification.messages.requested
-        value:
-          serializer: io.quarkus.kafka.client.serialization.ObjectMapperSerializer

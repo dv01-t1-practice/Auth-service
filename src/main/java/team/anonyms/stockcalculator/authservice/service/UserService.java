@@ -8,12 +8,15 @@ import lombok.RequiredArgsConstructor;
 import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.AllowedEmail;
 import team.anonyms.stockcalculator.authservice.entity.User;
+import team.anonyms.stockcalculator.authservice.exception.EmailNotAllowedException;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
 import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
-import team.anonyms.stockcalculator.authservice.repository.EmailCodeRepository;
+import team.anonyms.stockcalculator.authservice.repository.AllowedEmailRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 
@@ -21,7 +24,7 @@ import java.util.UUID;
 @ApplicationScoped
 public class UserService {
     private final UserRepository userRepository;
-    private final EmailCodeRepository emailCodeRepository;
+    private final AllowedEmailRepository allowedEmailRepository;
     private final AuthService authService;
 
     public UserServiceDto me(UUID userId) {
@@ -31,44 +34,46 @@ public class UserService {
             throw new EntityNotFoundException("User is not found; id=" + userId);
         }
 
-        return new UserServiceDto(user.getId(), user.getEmail(), user.getIsVerified());
+        return new UserServiceDto(user.getId(), user.getEmail(), user.getRole());
     }
 
+    /**
+     * @return role of the user, or empty if there is no such user
+     */
+    @Transactional
+    public Optional<User.Role> findRole(UUID userId) {
+        return Optional.ofNullable(userRepository.findById(userId)).map(User::getRole);
+    }
+
+    /**
+     * Registers a user with the {@link User.Role#USER} role. The email is stored as it is allowed, see
+     * {@link AllowedEmail#normalize(String)}: an allowed email gives one account, whatever its case is
+     *
+     * @throws EmailNotAllowedException if an administrator has not allowed the email
+     */
     @Transactional
     public void register(UserToRegisterServiceDto userToRegisterServiceDto) {
-        if (userRepository.findByEmail(userToRegisterServiceDto.email()).isPresent()) {
+        String email = AllowedEmail.normalize(userToRegisterServiceDto.email());
+
+        if (allowedEmailRepository.findByEmail(email).isEmpty()) {
+            throw new EmailNotAllowedException(
+                    "Email is not allowed to register; email=" + email
+            );
+        }
+
+        if (userRepository.findByEmail(email).isPresent()) {
             throw new EntityAlreadyExistsException(
-                    "User with this email already exists; email=" + userToRegisterServiceDto.email()
+                    "User with this email already exists; email=" + email
             );
         }
 
         userRepository.persist(
                 User.builder()
-                .email(userToRegisterServiceDto.email())
+                .email(email)
                 .password(BcryptUtil.bcryptHash(userToRegisterServiceDto.password()))
-                .isVerified(false)
+                .role(User.Role.USER)
                 .build()
         );
-    }
-
-    @Transactional
-    public void update(UUID userId, String email) {
-        User userToUpdate = userRepository.findById(userId);
-
-        if (userToUpdate == null) {
-            throw new EntityNotFoundException("User is not found; id=" + email);
-        }
-
-        if (userRepository.findByEmail(email).isPresent()) {
-            throw new EntityAlreadyExistsException("User with this email already exists; email=" + email);
-        }
-
-        userToUpdate.setEmail(email);
-        userToUpdate.setIsVerified(false);
-
-        userRepository.persist(userToUpdate);
-        // A code sent to the previous email must not verify the new one
-        emailCodeRepository.delete("user", userToUpdate);
     }
 
     /**

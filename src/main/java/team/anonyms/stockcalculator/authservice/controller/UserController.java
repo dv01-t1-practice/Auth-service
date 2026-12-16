@@ -59,22 +59,6 @@ public class UserController {
         userService.register(userMapper.userToRegisterControllerToServiceDto(userToRegisterControllerDto));
     }
 
-    @Authenticated
-    @PUT
-    @Path("/email")
-    @ResponseStatus(200)
-    public void update(@Valid String email) {
-        UUID userId = authenticatedUser.getId();
-
-        log.atInfo()
-                .setMessage("API endpoint is called")
-                .addKeyValue("API endpoint", "PUT /user")
-                .addKeyValue("userId", userId)
-                .log();
-
-        userService.update(userId, email);
-    }
-
     /**
      * Changes the password; other sessions of the user end
      *

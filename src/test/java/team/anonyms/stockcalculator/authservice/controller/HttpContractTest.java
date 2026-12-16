@@ -10,28 +10,34 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import team.anonyms.stockcalculator.authservice.dto.service.admin.AllowedEmailServiceDto;
+import team.anonyms.stockcalculator.authservice.dto.service.admin.AllowedEmailToAddServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.auth.CredentialsServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.User;
+import team.anonyms.stockcalculator.authservice.exception.EmailNotAllowedException;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
 import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
+import team.anonyms.stockcalculator.authservice.service.AdminService;
 import team.anonyms.stockcalculator.authservice.service.AuthService;
 import team.anonyms.stockcalculator.authservice.service.UserService;
-import team.anonyms.stockcalculator.authservice.service.VerificationService;
 
 import java.net.URI;
 import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 
 @QuarkusTest
 class HttpContractTest {
@@ -48,11 +54,11 @@ class HttpContractTest {
     UserService userService;
 
     @InjectMock
-    VerificationService verificationService;
+    AdminService adminService;
 
     @BeforeEach
     void resetMocks() {
-        Mockito.reset(authService, userService, verificationService);
+        Mockito.reset(authService, userService, adminService);
     }
 
     @Test
@@ -135,6 +141,21 @@ class HttpContractTest {
     }
 
     @Test
+    void registrationOfEmailThatIsNotAllowedUsesForbiddenExceptionMapper() throws Exception {
+        Mockito.doThrow(new EmailNotAllowedException("Email is not allowed to register"))
+                .when(userService).register(any());
+
+        HttpResponse<String> response = post(
+                "user", "{\"email\":\"stranger@example.com\",\"password\":\"password123\"}"
+        );
+
+        assertEquals(403, response.statusCode());
+        JsonNode body = json.readTree(response.body());
+        assertEquals("Email is not allowed to register", body.get("message").asText());
+        assertEquals("Ask an administrator to allow the email", body.get("probableSolution").asText());
+    }
+
+    @Test
     void meRequiresAuthenticatedIdentity() throws Exception {
         HttpResponse<String> response = get("user", null);
 
@@ -145,7 +166,8 @@ class HttpContractTest {
     @Test
     void meReturnsCurrentUserForTrustedId() throws Exception {
         UUID userId = UUID.randomUUID();
-        Mockito.when(userService.me(userId)).thenReturn(new UserServiceDto(userId, "user@example.com", true));
+        Mockito.when(userService.me(userId))
+                .thenReturn(new UserServiceDto(userId, "user@example.com", User.Role.ADMIN));
 
         HttpResponse<String> response = get("user", userId);
 
@@ -153,45 +175,129 @@ class HttpContractTest {
         JsonNode body = json.readTree(response.body());
         assertEquals(userId.toString(), body.get("id").asText());
         assertEquals("user@example.com", body.get("email").asText());
-        assertTrue(body.get("isVerified").asBoolean());
+        assertEquals("ADMIN", body.get("role").asText());
+        assertFalse(body.has("isVerified"));
         Mockito.verify(userService).me(userId);
     }
 
     @Test
-    void updateEmailPassesAuthenticatedUserIdAndRawBody() throws Exception {
-        UUID userId = UUID.randomUUID();
+    void emailChangeRouteNoLongerExists() throws Exception {
         HttpRequest request = request("user/email")
-                .header("X-User-Id", userId.toString())
+                .header("X-User-Id", UUID.randomUUID().toString())
                 .header("Content-Type", "text/plain")
                 .PUT(HttpRequest.BodyPublishers.ofString("new@example.com"))
                 .build();
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-        assertEquals(200, response.statusCode());
-        Mockito.verify(userService).update(userId, "new@example.com");
+        assertEquals(404, response.statusCode());
     }
 
     @Test
-    void verificationRoutesUseAuthenticatedUserIdAndReturnBoolean() throws Exception {
+    void verificationRoutesNoLongerExist() throws Exception {
         UUID userId = UUID.randomUUID();
-        Mockito.when(verificationService.verifyEmail(eq(userId), eq("ABC123"))).thenReturn(true);
 
-        HttpResponse<String> sent = post("verification/send-email-code", "", userId);
-        HttpResponse<String> verified = post("verification/email", "ABC123", userId);
-
-        assertEquals(200, sent.statusCode());
-        assertEquals(200, verified.statusCode());
-        assertEquals("true", verified.body());
-        Mockito.verify(verificationService).sendEmailCode(userId);
-        Mockito.verify(verificationService).verifyEmail(userId, "ABC123");
+        assertEquals(404, post("verification/send-email-code", "", userId).statusCode());
+        assertEquals(404, post("verification/email", "ABC123", userId).statusCode());
     }
 
     @Test
-    void verificationRoutesRejectAnonymousRequests() throws Exception {
-        assertEquals(401, post("verification/send-email-code", "").statusCode());
-        assertEquals(401, post("verification/email", "ABC123").statusCode());
-        Mockito.verifyNoInteractions(verificationService);
+    void adminRoutesRejectAnonymousRequests() throws Exception {
+        assertEquals(401, get("admin/allowed-email", null).statusCode());
+        assertEquals(401, post("admin/allowed-email", "{\"email\":\"new@example.com\"}").statusCode());
+        assertEquals(401, delete("admin/allowed-email/" + UUID.randomUUID(), null).statusCode());
+        Mockito.verifyNoInteractions(adminService);
+    }
+
+    @Test
+    void adminRoutesRejectUsersWithoutAdminRole() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Mockito.when(userService.findRole(userId)).thenReturn(Optional.of(User.Role.USER));
+
+        HttpResponse<String> list = get("admin/allowed-email", userId);
+        HttpResponse<String> add = post("admin/allowed-email", "{\"email\":\"new@example.com\"}", userId);
+        HttpResponse<String> deleted = delete("admin/allowed-email/" + UUID.randomUUID(), userId);
+
+        assertEquals(403, list.statusCode());
+        assertEquals(403, add.statusCode());
+        assertEquals(403, deleted.statusCode());
+        JsonNode body = json.readTree(list.body());
+        assertEquals("Endpoint is available only to administrators", body.get("message").asText());
+        assertEquals("Sign in with an account of an administrator", body.get("probableSolution").asText());
+        Mockito.verifyNoInteractions(adminService);
+    }
+
+    @Test
+    void adminListsAllowedEmails() throws Exception {
+        UUID adminId = admin();
+        UUID allowedEmailId = UUID.randomUUID();
+        Mockito.when(adminService.getAllowedEmails()).thenReturn(List.of(
+                new AllowedEmailServiceDto(allowedEmailId, "user@example.com", Instant.parse("2026-12-16T10:00:00Z"))
+        ));
+
+        HttpResponse<String> response = get("admin/allowed-email", adminId);
+
+        assertEquals(200, response.statusCode());
+        JsonNode body = json.readTree(response.body());
+        assertEquals(1, body.size());
+        assertEquals(allowedEmailId.toString(), body.get(0).get("id").asText());
+        assertEquals("user@example.com", body.get(0).get("email").asText());
+        assertEquals("2026-12-16T10:00:00Z", body.get(0).get("createdAt").asText());
+    }
+
+    @Test
+    void adminAddsAllowedEmail() throws Exception {
+        UUID adminId = admin();
+
+        HttpResponse<String> response = post("admin/allowed-email", "{\"email\":\"new@example.com\"}", adminId);
+
+        assertEquals(201, response.statusCode());
+        Mockito.verify(adminService).addAllowedEmail(new AllowedEmailToAddServiceDto("new@example.com"));
+    }
+
+    @Test
+    void adminAddRejectsInvalidBodyBeforeCallingService() throws Exception {
+        UUID adminId = admin();
+
+        assertEquals(400, post("admin/allowed-email", "{\"email\":\"invalid\"}", adminId).statusCode());
+        assertEquals(400, post("admin/allowed-email", "{\"email\":\"\"}", adminId).statusCode());
+        Mockito.verifyNoInteractions(adminService);
+    }
+
+    @Test
+    void adminAddOfAllowedEmailUsesConflictExceptionMapper() throws Exception {
+        UUID adminId = admin();
+        Mockito.doThrow(new EntityAlreadyExistsException("Email is already allowed"))
+                .when(adminService).addAllowedEmail(any());
+
+        HttpResponse<String> response = post("admin/allowed-email", "{\"email\":\"taken@example.com\"}", adminId);
+
+        assertEquals(409, response.statusCode());
+        assertEquals("Email is already allowed", json.readTree(response.body()).get("message").asText());
+    }
+
+    @Test
+    void adminDeletesAllowedEmail() throws Exception {
+        UUID adminId = admin();
+        UUID allowedEmailId = UUID.randomUUID();
+
+        HttpResponse<String> response = delete("admin/allowed-email/" + allowedEmailId, adminId);
+
+        assertEquals(204, response.statusCode());
+        Mockito.verify(adminService).deleteAllowedEmail(allowedEmailId);
+    }
+
+    @Test
+    void adminDeleteOfUnknownEmailUsesNotFoundExceptionMapper() throws Exception {
+        UUID adminId = admin();
+        UUID allowedEmailId = UUID.randomUUID();
+        Mockito.doThrow(new EntityNotFoundException("Allowed email is not found"))
+                .when(adminService).deleteAllowedEmail(allowedEmailId);
+
+        HttpResponse<String> response = delete("admin/allowed-email/" + allowedEmailId, adminId);
+
+        assertEquals(404, response.statusCode());
+        assertEquals("Allowed email is not found", json.readTree(response.body()).get("message").asText());
     }
 
     @Test
@@ -248,7 +354,7 @@ class HttpContractTest {
                 "{\"currentPassword\":\"\",\"newPassword\":\"new-password\"}", userId, sessionId
         ).statusCode());
         assertEquals(400, putPassword("", userId, sessionId).statusCode());
-        Mockito.verifyNoInteractions(userService);
+        Mockito.verify(userService, Mockito.never()).changePassword(any(), any(), any());
     }
 
     @Test
@@ -304,6 +410,20 @@ class HttpContractTest {
         }
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private UUID admin() {
+        UUID adminId = UUID.randomUUID();
+        Mockito.when(userService.findRole(adminId)).thenReturn(Optional.of(User.Role.ADMIN));
+        return adminId;
+    }
+
+    private HttpResponse<String> delete(String path, UUID userId) throws Exception {
+        HttpRequest.Builder builder = request(path);
+        if (userId != null) {
+            builder.header("X-User-Id", userId.toString());
+        }
+        return client.send(builder.DELETE().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> get(String path, UUID userId) throws Exception {

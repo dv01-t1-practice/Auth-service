@@ -12,6 +12,7 @@ import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegist
 import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
 import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
 import team.anonyms.stockcalculator.authservice.mapper.UserMapper;
@@ -42,8 +43,8 @@ class UserControllerTest {
     @Test
     void meReturnsMappedCurrentUser() {
         UUID userId = UUID.randomUUID();
-        UserServiceDto serviceDto = new UserServiceDto(userId, "test@mail.com", true);
-        UserControllerDto responseDto = new UserControllerDto(userId, "test@mail.com", true);
+        UserServiceDto serviceDto = new UserServiceDto(userId, "test@mail.com", User.Role.USER);
+        UserControllerDto responseDto = new UserControllerDto(userId, "test@mail.com", User.Role.USER);
         Mockito.when(authenticatedUser.getId()).thenReturn(userId);
         Mockito.when(userService.me(userId)).thenReturn(serviceDto);
         Mockito.when(userMapper.userServiceToControllerDto(serviceDto)).thenReturn(responseDto);
@@ -101,33 +102,6 @@ class UserControllerTest {
         EntityAlreadyExistsException thrown = assertThrows(
                 EntityAlreadyExistsException.class,
                 () -> userController.register(input)
-        );
-
-        assertSame(failure, thrown);
-    }
-
-    @Test
-    void updateUsesAuthenticatedUserIdAndEmail() {
-        UUID userId = UUID.randomUUID();
-        String email = "new@mail.com";
-        Mockito.when(authenticatedUser.getId()).thenReturn(userId);
-
-        userController.update(email);
-
-        Mockito.verify(userService).update(userId, email);
-    }
-
-    @Test
-    void updatePropagatesDuplicateEmail() {
-        UUID userId = UUID.randomUUID();
-        String email = "taken@mail.com";
-        Mockito.when(authenticatedUser.getId()).thenReturn(userId);
-        EntityAlreadyExistsException failure = new EntityAlreadyExistsException("Email is taken");
-        Mockito.doThrow(failure).when(userService).update(userId, email);
-
-        EntityAlreadyExistsException thrown = assertThrows(
-                EntityAlreadyExistsException.class,
-                () -> userController.update(email)
         );
 
         assertSame(failure, thrown);

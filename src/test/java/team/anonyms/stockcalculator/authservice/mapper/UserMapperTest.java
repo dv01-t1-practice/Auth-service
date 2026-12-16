@@ -7,6 +7,7 @@ import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegist
 import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.User;
 
 import java.util.UUID;
 
@@ -31,11 +32,11 @@ class UserMapperTest {
     @Test
     void mapsUserDetailsToControllerDto() {
         UUID userId = UUID.randomUUID();
-        UserServiceDto input = new UserServiceDto(userId, "test@mail.com", true);
+        UserServiceDto input = new UserServiceDto(userId, "test@mail.com", User.Role.ADMIN);
 
         UserControllerDto result = mapper.userServiceToControllerDto(input);
 
-        assertEquals(new UserControllerDto(userId, "test@mail.com", true), result);
+        assertEquals(new UserControllerDto(userId, "test@mail.com", User.Role.ADMIN), result);
     }
 
     @Test

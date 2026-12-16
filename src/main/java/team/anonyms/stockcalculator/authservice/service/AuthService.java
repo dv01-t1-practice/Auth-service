@@ -6,6 +6,7 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import team.anonyms.stockcalculator.authservice.dto.service.auth.CredentialsServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.AllowedEmail;
 import team.anonyms.stockcalculator.authservice.entity.Session;
 import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.repository.SessionRepository;
@@ -20,10 +21,15 @@ public class AuthService {
     private final SessionRepository sessionRepository;
     private final UserRepository userRepository;
 
+    /**
+     * Emails of users are stored normalized, see {@link AllowedEmail#normalize(String)}, so they sign in with an email
+     * in any case
+     */
     @Transactional
     public UUID login(CredentialsServiceDto credentialsServiceDto) {
-        User userToLogin = userRepository.findByEmail(credentialsServiceDto.email()).orElseThrow(
-                () -> new EntityNotFoundException("User not found; email=" + credentialsServiceDto.email())
+        String email = AllowedEmail.normalize(credentialsServiceDto.email());
+        User userToLogin = userRepository.findByEmail(email).orElseThrow(
+                () -> new EntityNotFoundException("User not found; email=" + email)
         );
 
         if (!BcryptUtil.matches(credentialsServiceDto.password(), userToLogin.getPassword())) {

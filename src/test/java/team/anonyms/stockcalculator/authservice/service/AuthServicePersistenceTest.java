@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import team.anonyms.stockcalculator.authservice.dto.service.admin.AllowedEmailToAddServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.auth.CredentialsServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
 import team.anonyms.stockcalculator.authservice.entity.Session;
@@ -28,6 +29,9 @@ class AuthServicePersistenceTest {
     UserService userService;
 
     @Inject
+    AdminService adminService;
+
+    @Inject
     UserRepository userRepository;
 
     @InjectSpy
@@ -35,7 +39,7 @@ class AuthServicePersistenceTest {
 
     @Test
     void loginPersistsSessionWithoutCallerTransaction() {
-        userService.register(new UserToRegisterServiceDto("login@example.com", "password123"));
+        register("login@example.com");
         Mockito.doNothing().when(sessionRepository).persistToRedis(Mockito.any(Session.class));
 
         // No @TestTransaction: the application must manage the login transaction itself.
@@ -98,6 +102,7 @@ class AuthServicePersistenceTest {
     }
 
     private UUID register(String email) {
+        adminService.addAllowedEmail(new AllowedEmailToAddServiceDto(email));
         userService.register(new UserToRegisterServiceDto(email, "password123"));
         return userRepository.findByEmail(email).orElseThrow().getId();
     }

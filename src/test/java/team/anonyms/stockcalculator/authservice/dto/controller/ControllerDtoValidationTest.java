@@ -6,6 +6,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import team.anonyms.stockcalculator.authservice.dto.controller.admin.AllowedEmailToAddControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.auth.CredentialsControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.PasswordChangeControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegisterControllerDto;
@@ -33,6 +34,7 @@ class ControllerDtoValidationTest {
         assertTrue(VALIDATOR.validate(new UserToRegisterControllerDto(
                 "test@mail.com", "password123"
         )).isEmpty());
+        assertTrue(VALIDATOR.validate(new AllowedEmailToAddControllerDto("test@mail.com")).isEmpty());
     }
 
     @Test
@@ -40,6 +42,7 @@ class ControllerDtoValidationTest {
         for (String email : new String[]{null, "", "not-an-email"}) {
             assertInvalidProperty(new CredentialsControllerDto(email, "password123"), "email");
             assertInvalidProperty(new UserToRegisterControllerDto(email, "password123"), "email");
+            assertInvalidProperty(new AllowedEmailToAddControllerDto(email), "email");
         }
     }
 

@@ -94,6 +94,25 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginFindsUserByEmailInAnyCase() {
+        String password = "correct-password";
+        User user = User.builder()
+                .email("test@mail.com")
+                .password(BcryptUtil.bcryptHash(password))
+                .build();
+        CredentialsServiceDto credentials = new CredentialsServiceDto(
+                "Test@Mail.COM", password, "test-agent", "127.0.0.1"
+        );
+        Mockito.when(userRepository.findByEmail("test@mail.com")).thenReturn(Optional.of(user));
+
+        authService.login(credentials);
+
+        ArgumentCaptor<Session> sessionCaptor = ArgumentCaptor.forClass(Session.class);
+        Mockito.verify(sessionRepository).persist(sessionCaptor.capture());
+        assertSame(user, sessionCaptor.getValue().getUser());
+    }
+
+    @Test
     void loginRejectsUnknownEmailWithoutCreatingSession() {
         CredentialsServiceDto credentials = new CredentialsServiceDto(
                 "missing@mail.com", "password123", "test-agent", "127.0.0.1"
