@@ -2,10 +2,18 @@ package team.anonyms.stockcalculator.authservice.exception;
 
 import io.quarkus.security.ForbiddenException;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
+import jakarta.validation.Path;
 import lombok.extern.slf4j.Slf4j;
 import org.jboss.resteasy.reactive.RestResponse;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 import team.anonyms.stockcalculator.authservice.dto.controller.ErrorMessageDto;
+
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 @Slf4j
 @SuppressWarnings(value = {"unused"})
@@ -71,6 +79,53 @@ public class GlobalExceptionHandler {
                         "Sign in with an account of an administrator"
                 )
         ).build();
+    }
+
+    /**
+     * Fields of a request break their constraints, e.g. an email without @. Quarkus answers it with a report without
+     * a message, so the frontend could show only "Invalid request".
+     *
+     * @return e.g. "Request is not valid: email must be a valid email, e.g. name@example.com; password is required"
+     */
+    @ServerExceptionMapper
+    public RestResponse<ErrorMessageDto> handleConstraintViolationException(ConstraintViolationException e) {
+        // Values are not cited, so passwords never get into the response or the log
+        String violations = e.getConstraintViolations().stream()
+                .collect(Collectors.groupingBy(
+                        GlobalExceptionHandler::fieldOf,
+                        TreeMap::new,
+                        Collectors.mapping(ConstraintViolation::getMessage, Collectors.toCollection(TreeSet::new))
+                ))
+                .entrySet().stream()
+                .map(field -> field.getKey() + " " + String.join(", ", field.getValue()))
+                .collect(Collectors.joining("; "));
+
+        log.atWarn()
+                .setMessage("Request is not valid")
+                .addKeyValue("violations", violations)
+                .log();
+
+        return RestResponse.ResponseBuilder.create(
+                RestResponse.Status.BAD_REQUEST,
+                new ErrorMessageDto(
+                        "Request is not valid: " + violations,
+                        "Correct the fields and send the request again"
+                )
+        ).build();
+    }
+
+    /**
+     * @return the name of the field, e.g. email; "body" if the whole body is missing
+     */
+    static String fieldOf(ConstraintViolation<?> violation) {
+        String field = "body";
+        for (Path.Node node : violation.getPropertyPath()) {
+            if (node.getKind() == ElementKind.PROPERTY) {
+                field = node.getName();
+            }
+        }
+
+        return field;
     }
 
     // Not 401: the frontend treats 401 as the end of the session and signs the user out

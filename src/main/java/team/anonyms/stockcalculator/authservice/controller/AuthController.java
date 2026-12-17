@@ -4,6 +4,7 @@ import io.quarkus.security.Authenticated;
 import io.vertx.core.http.HttpServerRequest;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Context;
@@ -56,7 +57,7 @@ public class AuthController {
     @PermitAll
     @POST
     public RestResponse<Void> login(
-            @Valid CredentialsControllerDto credentialsControllerDto,
+            @NotNull(message = "is required") @Valid CredentialsControllerDto credentialsControllerDto,
             @Context HttpServerRequest request
     ) {
         log.atInfo()

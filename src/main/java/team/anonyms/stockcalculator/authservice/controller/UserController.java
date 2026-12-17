@@ -50,7 +50,9 @@ public class UserController {
     @PermitAll
     @POST
     @ResponseStatus(201)
-    public void register(@Valid UserToRegisterControllerDto userToRegisterControllerDto) {
+    public void register(
+            @NotNull(message = "is required") @Valid UserToRegisterControllerDto userToRegisterControllerDto
+    ) {
         log.atInfo()
                 .setMessage("API endpoint is called")
                 .addKeyValue("API endpoint", "POST /user")
@@ -69,7 +71,7 @@ public class UserController {
     @Path("/password")
     @ResponseStatus(200)
     public void changePassword(
-            @NotNull @Valid PasswordChangeControllerDto passwordChangeControllerDto,
+            @NotNull(message = "is required") @Valid PasswordChangeControllerDto passwordChangeControllerDto,
             @RestHeader(SESSION_ID_HEADER) UUID sessionId
     ) {
         UUID userId = authenticatedUser.getId();

@@ -51,7 +51,9 @@ public class AdminController {
     @POST
     @Path("/allowed-email")
     @ResponseStatus(201)
-    public void addAllowedEmail(@NotNull @Valid AllowedEmailToAddControllerDto allowedEmailToAddControllerDto) {
+    public void addAllowedEmail(
+            @NotNull(message = "is required") @Valid AllowedEmailToAddControllerDto allowedEmailToAddControllerDto
+    ) {
         log.atInfo()
                 .setMessage("API endpoint is called")
                 .addKeyValue("API endpoint", "POST /admin/allowed-email")

@@ -124,7 +124,29 @@ class HttpContractTest {
         HttpResponse<String> response = post("user", "{\"email\":\"invalid\",\"password\":\"short\"}");
 
         assertEquals(400, response.statusCode());
+        // Every wrong field is named, so the frontend can show what to correct
+        JsonNode body = json.readTree(response.body());
+        assertEquals(
+                "Request is not valid: email must be a valid email, e.g. name@example.com; "
+                        + "password must have 8 to 128 characters",
+                body.get("message").asText()
+        );
+        assertEquals("Correct the fields and send the request again", body.get("probableSolution").asText());
         Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    void loginRejectsEmptyBodyBeforeCallingService() throws Exception {
+        HttpRequest request = request("auth")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(400, response.statusCode());
+        assertEquals("Request is not valid: body is required", json.readTree(response.body()).get("message").asText());
+        Mockito.verifyNoInteractions(authService);
     }
 
     @Test
