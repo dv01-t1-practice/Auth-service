@@ -23,4 +23,11 @@ public class SessionRepository implements PanacheRepositoryBase<Session, UUID> {
                 new SetArgs().ex(SESSION_TTL)
         );
     }
+
+    /**
+     * The gateway looks for sessions only in Redis, so a session deleted from it ends: its cookie gets 401
+     */
+    public void deleteFromRedis(UUID sessionId) {
+        redisDataSource.key().del(sessionId.toString());
+    }
 }

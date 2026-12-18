@@ -48,19 +48,6 @@ class PublicHttpValidationTest {
         Mockito.verifyNoInteractions(userService);
     }
 
-    @Test
-    void updateEmailRejectsAnonymousRequestBeforeCallingService() throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "api/v1/user/email"))
-                .header("Content-Type", "text/plain")
-                .PUT(HttpRequest.BodyPublishers.ofString("new@example.com"))
-                .build();
-
-        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-
-        assertEquals(401, response.statusCode());
-        Mockito.verifyNoInteractions(userService);
-    }
-
     private static List<String> invalidBodies() {
         return List.of(
                 "{\"password\":\"password123\"}",

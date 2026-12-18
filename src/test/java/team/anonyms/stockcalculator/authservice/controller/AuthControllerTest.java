@@ -14,6 +14,7 @@ import team.anonyms.stockcalculator.authservice.Constants;
 import team.anonyms.stockcalculator.authservice.dto.controller.auth.CredentialsControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.service.auth.CredentialsServiceDto;
 import team.anonyms.stockcalculator.authservice.mapper.AuthMapper;
+import team.anonyms.stockcalculator.authservice.security.AuthenticatedUser;
 import team.anonyms.stockcalculator.authservice.service.AuthService;
 
 import java.util.UUID;
@@ -31,6 +32,9 @@ class AuthControllerTest {
 
     @InjectMock
     AuthMapper authMapper;
+
+    @InjectMock
+    AuthenticatedUser authenticatedUser;
 
     @Inject
     AuthController authController;
@@ -102,6 +106,38 @@ class AuthControllerTest {
         );
 
         assertEquals(failure, thrown);
+    }
+
+    @Test
+    void logoutEndsSessionAndExpiresCookie() {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        Mockito.when(authenticatedUser.getId()).thenReturn(userId);
+
+        RestResponse<Void> response = authController.logout(sessionId);
+
+        assertEquals(200, response.getStatus());
+        NewCookie cookie = response.getCookies().get("session");
+        assertNotNull(cookie);
+        assertEquals("", cookie.getValue());
+        // The same attributes as the cookie of login, or the browser keeps that cookie
+        assertEquals("/", cookie.getPath());
+        assertEquals(0, cookie.getMaxAge());
+        assertTrue(cookie.isHttpOnly());
+        assertTrue(cookie.isSecure());
+        assertEquals(NewCookie.SameSite.STRICT, cookie.getSameSite());
+        Mockito.verify(authService).logout(userId, sessionId);
+    }
+
+    @Test
+    void logoutWithoutSessionIdOnlyExpiresCookie() {
+        Mockito.when(authenticatedUser.getId()).thenReturn(UUID.randomUUID());
+
+        RestResponse<Void> response = authController.logout(null);
+
+        assertEquals(200, response.getStatus());
+        assertEquals(0, response.getCookies().get("session").getMaxAge());
+        Mockito.verifyNoInteractions(authService);
     }
 
     private static HttpServerRequest requestWithUserAgentAndIp() {

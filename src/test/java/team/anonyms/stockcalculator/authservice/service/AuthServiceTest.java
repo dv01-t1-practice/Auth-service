@@ -15,6 +15,7 @@ import team.anonyms.stockcalculator.authservice.repository.SessionRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -93,6 +94,25 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginFindsUserByEmailInAnyCase() {
+        String password = "correct-password";
+        User user = User.builder()
+                .email("test@mail.com")
+                .password(BcryptUtil.bcryptHash(password))
+                .build();
+        CredentialsServiceDto credentials = new CredentialsServiceDto(
+                "Test@Mail.COM", password, "test-agent", "127.0.0.1"
+        );
+        Mockito.when(userRepository.findByEmail("test@mail.com")).thenReturn(Optional.of(user));
+
+        authService.login(credentials);
+
+        ArgumentCaptor<Session> sessionCaptor = ArgumentCaptor.forClass(Session.class);
+        Mockito.verify(sessionRepository).persist(sessionCaptor.capture());
+        assertSame(user, sessionCaptor.getValue().getUser());
+    }
+
+    @Test
     void loginRejectsUnknownEmailWithoutCreatingSession() {
         CredentialsServiceDto credentials = new CredentialsServiceDto(
                 "missing@mail.com", "password123", "test-agent", "127.0.0.1"
@@ -106,5 +126,57 @@ class AuthServiceTest {
 
         assertTrue(exception.getMessage().contains(credentials.email()));
         Mockito.verifyNoInteractions(sessionRepository);
+    }
+
+    @Test
+    void logoutDeletesSessionOfUserFromDatabaseAndRedis() {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        Mockito.when(sessionRepository.delete("id = ?1 and user.id = ?2", sessionId, userId)).thenReturn(1L);
+
+        authService.logout(userId, sessionId);
+
+        Mockito.verify(sessionRepository).deleteFromRedis(sessionId);
+    }
+
+    @Test
+    void logoutKeepsSessionThatIsNotOfUser() {
+        UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+
+        authService.logout(userId, sessionId);
+
+        Mockito.verify(sessionRepository).delete("id = ?1 and user.id = ?2", sessionId, userId);
+        Mockito.verify(sessionRepository, Mockito.never()).deleteFromRedis(Mockito.any());
+    }
+
+    @Test
+    void logoutOtherSessionsKeepsOnlyGivenSession() {
+        UUID userId = UUID.randomUUID();
+        Session kept = Session.builder().id(UUID.randomUUID()).build();
+        Session ended = Session.builder().id(UUID.randomUUID()).build();
+        Mockito.when(sessionRepository.list("user.id", userId)).thenReturn(List.of(kept, ended));
+
+        authService.logoutOtherSessions(userId, kept.getId());
+
+        Mockito.verify(sessionRepository).deleteFromRedis(ended.getId());
+        Mockito.verify(sessionRepository).delete(ended);
+        Mockito.verify(sessionRepository, Mockito.never()).deleteFromRedis(kept.getId());
+        Mockito.verify(sessionRepository, Mockito.never()).delete(kept);
+    }
+
+    @Test
+    void logoutOtherSessionsWithoutKeptSessionEndsEverySession() {
+        UUID userId = UUID.randomUUID();
+        Session first = Session.builder().id(UUID.randomUUID()).build();
+        Session second = Session.builder().id(UUID.randomUUID()).build();
+        Mockito.when(sessionRepository.list("user.id", userId)).thenReturn(List.of(first, second));
+
+        authService.logoutOtherSessions(userId, null);
+
+        for (Session session : List.of(first, second)) {
+            Mockito.verify(sessionRepository).deleteFromRedis(session.getId());
+            Mockito.verify(sessionRepository).delete(session);
+        }
     }
 }

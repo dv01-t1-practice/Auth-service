@@ -4,15 +4,14 @@ import io.quarkus.test.TestTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
+import team.anonyms.stockcalculator.authservice.entity.AllowedEmail;
 import team.anonyms.stockcalculator.authservice.entity.User;
-import team.anonyms.stockcalculator.authservice.entity.code.EmailCode;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
@@ -21,7 +20,7 @@ class JpaRepositoryTest {
     UserRepository userRepository;
 
     @Inject
-    EmailCodeRepository emailCodeRepository;
+    AllowedEmailRepository allowedEmailRepository;
 
     @Test
     @TestTransaction
@@ -29,38 +28,35 @@ class JpaRepositoryTest {
         User user = User.builder()
                 .email("repository-user@example.com")
                 .password("password123")
-                .isVerified(false)
                 .build();
         userRepository.persistAndFlush(user);
 
         assertTrue(userRepository.findByEmail(user.getEmail()).isPresent());
         assertEquals(user.getId(), userRepository.findByEmail(user.getEmail()).orElseThrow().getId());
+        assertEquals(User.Role.USER, userRepository.findByEmail(user.getEmail()).orElseThrow().getRole());
         assertFalse(userRepository.findByEmail("missing@example.com").isPresent());
     }
 
     @Test
     @TestTransaction
-    void findByUserFindsStoredEmailCodeAndReturnsNullForUserWithoutCode() {
-        User owner = User.builder()
-                .email("code-owner@example.com")
-                .password("password123")
-                .isVerified(false)
+    void allowedEmailsAreFoundByEmailAndListedLatestFirst() {
+        AllowedEmail earlier = AllowedEmail.builder()
+                .email("repository-earlier@example.com")
+                .createdAt(Instant.parse("2026-12-15T10:00:00Z"))
                 .build();
-        User anotherUser = User.builder()
-                .email("without-code@example.com")
-                .password("password123")
-                .isVerified(false)
+        AllowedEmail later = AllowedEmail.builder()
+                .email("repository-later@example.com")
+                .createdAt(Instant.parse("2026-12-16T10:00:00Z"))
                 .build();
-        userRepository.persist(owner);
-        userRepository.persist(anotherUser);
-        EmailCode code = EmailCode.builder()
-                .user(owner)
-                .code("ABC123")
-                .expiration(Instant.now().plusSeconds(300))
-                .build();
-        emailCodeRepository.persistAndFlush(code);
+        allowedEmailRepository.persist(earlier);
+        allowedEmailRepository.persistAndFlush(later);
 
-        assertSame(code, emailCodeRepository.findByUser(owner));
-        assertNull(emailCodeRepository.findByUser(anotherUser));
+        assertEquals(earlier.getId(), allowedEmailRepository.findByEmail(earlier.getEmail()).orElseThrow().getId());
+        assertFalse(allowedEmailRepository.findByEmail("repository-missing@example.com").isPresent());
+        List<String> emails = allowedEmailRepository.listLatestFirst().stream()
+                .map(AllowedEmail::getEmail)
+                .filter(email -> email.startsWith("repository-"))
+                .toList();
+        assertEquals(List.of(later.getEmail(), earlier.getEmail()), emails);
     }
 }

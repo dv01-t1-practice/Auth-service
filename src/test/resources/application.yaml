@@ -14,9 +14,3 @@ quarkus:
   redis:
     devservices:
       enabled: false
-
-mp:
-  messaging:
-    outgoing:
-      notification-messages:
-        connector: smallrye-in-memory

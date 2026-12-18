@@ -8,12 +8,18 @@ import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.AllowedEmail;
 import team.anonyms.stockcalculator.authservice.entity.User;
+import team.anonyms.stockcalculator.authservice.exception.EmailNotAllowedException;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
+import team.anonyms.stockcalculator.authservice.repository.AllowedEmailRepository;
 import team.anonyms.stockcalculator.authservice.repository.UserRepository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,12 +34,19 @@ class UserServiceTest {
     @InjectMock
     UserRepository userRepository;
 
+    @InjectMock
+    AllowedEmailRepository allowedEmailRepository;
+
+    @InjectMock
+    AuthService authService;
+
     @Inject
     UserService userService;
 
     @Test
-    void registerPersistsUserWithHashedPasswordAndUnverifiedEmail() {
+    void registerPersistsUserWithHashedPasswordAndUserRole() {
         UserToRegisterServiceDto dto = new UserToRegisterServiceDto("test@mail.com", "azaza123");
+        allow("test@mail.com");
         Mockito.when(userRepository.findByEmail(dto.email())).thenReturn(Optional.empty());
 
         userService.register(dto);
@@ -43,16 +56,28 @@ class UserServiceTest {
         User savedUser = userCaptor.getValue();
         assertEquals(dto.email(), savedUser.getEmail());
         assertTrue(BcryptUtil.matches(dto.password(), savedUser.getPassword()));
-        assertFalse(savedUser.getIsVerified());
+        assertEquals(User.Role.USER, savedUser.getRole());
     }
 
     @Test
-    void registerRejectsExistingEmailWithoutPersisting() {
-        UserToRegisterServiceDto dto = new UserToRegisterServiceDto("test@mail.com", "azaza123");
-        Mockito.when(userRepository.findByEmail(dto.email())).thenReturn(Optional.of(User.builder().build()));
+    void registerStoresEmailAsItIsAllowedRegardlessOfCase() {
+        UserToRegisterServiceDto dto = new UserToRegisterServiceDto("Test@Mail.com", "azaza123");
+        allow("test@mail.com");
+        Mockito.when(userRepository.findByEmail("test@mail.com")).thenReturn(Optional.empty());
 
-        EntityAlreadyExistsException exception = assertThrows(
-                EntityAlreadyExistsException.class,
+        userService.register(dto);
+
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        Mockito.verify(userRepository).persist(userCaptor.capture());
+        assertEquals("test@mail.com", userCaptor.getValue().getEmail());
+    }
+
+    @Test
+    void registerRejectsEmailThatIsNotAllowedWithoutPersisting() {
+        UserToRegisterServiceDto dto = new UserToRegisterServiceDto("stranger@mail.com", "azaza123");
+
+        EmailNotAllowedException exception = assertThrows(
+                EmailNotAllowedException.class,
                 () -> userService.register(dto)
         );
 
@@ -61,14 +86,29 @@ class UserServiceTest {
     }
 
     @Test
+    void registerRejectsExistingEmailInAnyCaseWithoutPersisting() {
+        UserToRegisterServiceDto dto = new UserToRegisterServiceDto("TEST@mail.com", "azaza123");
+        allow("test@mail.com");
+        Mockito.when(userRepository.findByEmail("test@mail.com")).thenReturn(Optional.of(User.builder().build()));
+
+        EntityAlreadyExistsException exception = assertThrows(
+                EntityAlreadyExistsException.class,
+                () -> userService.register(dto)
+        );
+
+        assertTrue(exception.getMessage().contains("test@mail.com"));
+        Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
+    }
+
+    @Test
     void meReturnsUserDetails() {
         UUID userId = UUID.randomUUID();
-        User user = User.builder().id(userId).email("test@mail.com").isVerified(true).build();
+        User user = User.builder().id(userId).email("test@mail.com").role(User.Role.ADMIN).build();
         Mockito.when(userRepository.findById(userId)).thenReturn(user);
 
         UserServiceDto result = userService.me(userId);
 
-        assertEquals(new UserServiceDto(userId, "test@mail.com", true), result);
+        assertEquals(new UserServiceDto(userId, "test@mail.com", User.Role.ADMIN), result);
     }
 
     @Test
@@ -84,45 +124,68 @@ class UserServiceTest {
     }
 
     @Test
-    void updateChangesEmailAndResetsVerification() {
+    void findRoleReturnsRoleOfUserOrEmptyForUnknownUser() {
+        UUID adminId = UUID.randomUUID();
+        Mockito.when(userRepository.findById(adminId))
+                .thenReturn(User.builder().id(adminId).role(User.Role.ADMIN).build());
+
+        assertEquals(Optional.of(User.Role.ADMIN), userService.findRole(adminId));
+        assertEquals(Optional.empty(), userService.findRole(UUID.randomUUID()));
+    }
+
+    @Test
+    void changePasswordStoresNewHashAndEndsOtherSessions() {
         UUID userId = UUID.randomUUID();
-        User user = User.builder().id(userId).email("old@mail.com").isVerified(true).build();
-        String newEmail = "new@mail.com";
+        UUID sessionId = UUID.randomUUID();
+        User user = User.builder().id(userId).password(BcryptUtil.bcryptHash("old-password")).build();
         Mockito.when(userRepository.findById(userId)).thenReturn(user);
-        Mockito.when(userRepository.findByEmail(newEmail)).thenReturn(Optional.empty());
 
-        userService.update(userId, newEmail);
+        userService.changePassword(userId, sessionId, new PasswordChangeServiceDto("old-password", "new-password"));
 
-        assertEquals(newEmail, user.getEmail());
-        assertFalse(user.getIsVerified());
+        assertTrue(BcryptUtil.matches("new-password", user.getPassword()));
+        assertFalse(BcryptUtil.matches("old-password", user.getPassword()));
         Mockito.verify(userRepository).persist(Mockito.same(user));
+        Mockito.verify(authService).logoutOtherSessions(userId, sessionId);
     }
 
     @Test
-    void updateRejectsUnknownUserWithoutPersisting() {
+    void changePasswordRejectsWrongCurrentPasswordWithoutChangingUser() {
         UUID userId = UUID.randomUUID();
-
-        assertThrows(EntityNotFoundException.class, () -> userService.update(userId, "new@mail.com"));
-
-        Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
-    }
-
-    @Test
-    void updateRejectsTakenEmailWithoutChangingUser() {
-        UUID userId = UUID.randomUUID();
-        User user = User.builder().id(userId).email("old@mail.com").isVerified(true).build();
-        String takenEmail = "taken@mail.com";
+        String oldHash = BcryptUtil.bcryptHash("old-password");
+        User user = User.builder().id(userId).password(oldHash).build();
         Mockito.when(userRepository.findById(userId)).thenReturn(user);
-        Mockito.when(userRepository.findByEmail(takenEmail)).thenReturn(Optional.of(User.builder().build()));
 
-        EntityAlreadyExistsException exception = assertThrows(
-                EntityAlreadyExistsException.class,
-                () -> userService.update(userId, takenEmail)
+        WrongPasswordException exception = assertThrows(
+                WrongPasswordException.class,
+                () -> userService.changePassword(
+                        userId, UUID.randomUUID(), new PasswordChangeServiceDto("wrong-password", "new-password")
+                )
         );
 
-        assertTrue(exception.getMessage().contains(takenEmail));
-        assertEquals("old@mail.com", user.getEmail());
-        assertTrue(user.getIsVerified());
+        assertTrue(exception.getMessage().contains(userId.toString()));
+        assertEquals(oldHash, user.getPassword());
         Mockito.verify(userRepository, Mockito.never()).persist(Mockito.any(User.class));
+        Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test
+    void changePasswordRejectsUnknownUser() {
+        UUID userId = UUID.randomUUID();
+
+        EntityNotFoundException exception = assertThrows(
+                EntityNotFoundException.class,
+                () -> userService.changePassword(
+                        userId, UUID.randomUUID(), new PasswordChangeServiceDto("old-password", "new-password")
+                )
+        );
+
+        assertTrue(exception.getMessage().contains(userId.toString()));
+        Mockito.verifyNoInteractions(authService);
+    }
+
+    private void allow(String email) {
+        Mockito.when(allowedEmailRepository.findByEmail(email)).thenReturn(Optional.of(
+                AllowedEmail.builder().id(UUID.randomUUID()).email(email).createdAt(Instant.now()).build()
+        ));
     }
 }

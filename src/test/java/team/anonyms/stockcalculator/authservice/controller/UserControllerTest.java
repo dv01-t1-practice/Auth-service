@@ -6,11 +6,15 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import team.anonyms.stockcalculator.authservice.dto.controller.user.PasswordChangeControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserControllerDto;
 import team.anonyms.stockcalculator.authservice.dto.controller.user.UserToRegisterControllerDto;
+import team.anonyms.stockcalculator.authservice.dto.service.user.PasswordChangeServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserServiceDto;
 import team.anonyms.stockcalculator.authservice.dto.service.user.UserToRegisterServiceDto;
+import team.anonyms.stockcalculator.authservice.entity.User;
 import team.anonyms.stockcalculator.authservice.exception.EntityAlreadyExistsException;
+import team.anonyms.stockcalculator.authservice.exception.WrongPasswordException;
 import team.anonyms.stockcalculator.authservice.mapper.UserMapper;
 import team.anonyms.stockcalculator.authservice.security.AuthenticatedUser;
 import team.anonyms.stockcalculator.authservice.service.UserService;
@@ -39,8 +43,8 @@ class UserControllerTest {
     @Test
     void meReturnsMappedCurrentUser() {
         UUID userId = UUID.randomUUID();
-        UserServiceDto serviceDto = new UserServiceDto(userId, "test@mail.com", true);
-        UserControllerDto responseDto = new UserControllerDto(userId, "test@mail.com", true);
+        UserServiceDto serviceDto = new UserServiceDto(userId, "test@mail.com", User.Role.USER);
+        UserControllerDto responseDto = new UserControllerDto(userId, "test@mail.com", User.Role.USER);
         Mockito.when(authenticatedUser.getId()).thenReturn(userId);
         Mockito.when(userService.me(userId)).thenReturn(serviceDto);
         Mockito.when(userMapper.userServiceToControllerDto(serviceDto)).thenReturn(responseDto);
@@ -104,27 +108,33 @@ class UserControllerTest {
     }
 
     @Test
-    void updateUsesAuthenticatedUserIdAndEmail() {
+    void changePasswordMapsRequestAndPassesUserAndSession() {
         UUID userId = UUID.randomUUID();
-        String email = "new@mail.com";
+        UUID sessionId = UUID.randomUUID();
+        PasswordChangeControllerDto input = new PasswordChangeControllerDto("old-password", "new-password");
+        PasswordChangeServiceDto mapped = new PasswordChangeServiceDto(input.currentPassword(), input.newPassword());
         Mockito.when(authenticatedUser.getId()).thenReturn(userId);
+        Mockito.when(userMapper.passwordChangeControllerToServiceDto(input)).thenReturn(mapped);
 
-        userController.update(email);
+        userController.changePassword(input, sessionId);
 
-        Mockito.verify(userService).update(userId, email);
+        Mockito.verify(userService).changePassword(userId, sessionId, mapped);
     }
 
     @Test
-    void updatePropagatesDuplicateEmail() {
+    void changePasswordPropagatesWrongCurrentPassword() {
         UUID userId = UUID.randomUUID();
-        String email = "taken@mail.com";
+        UUID sessionId = UUID.randomUUID();
+        PasswordChangeControllerDto input = new PasswordChangeControllerDto("wrong-password", "new-password");
+        PasswordChangeServiceDto mapped = new PasswordChangeServiceDto(input.currentPassword(), input.newPassword());
         Mockito.when(authenticatedUser.getId()).thenReturn(userId);
-        EntityAlreadyExistsException failure = new EntityAlreadyExistsException("Email is taken");
-        Mockito.doThrow(failure).when(userService).update(userId, email);
+        Mockito.when(userMapper.passwordChangeControllerToServiceDto(input)).thenReturn(mapped);
+        WrongPasswordException failure = new WrongPasswordException("Current password is wrong");
+        Mockito.doThrow(failure).when(userService).changePassword(userId, sessionId, mapped);
 
-        EntityAlreadyExistsException thrown = assertThrows(
-                EntityAlreadyExistsException.class,
-                () -> userController.update(email)
+        WrongPasswordException thrown = assertThrows(
+                WrongPasswordException.class,
+                () -> userController.changePassword(input, sessionId)
         );
 
         assertSame(failure, thrown);
